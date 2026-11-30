@@ -1,0 +1,7 @@
+# O cmd.exe e o PowerShell 5.1 esperam CRLF; sem isto, um clone com core.autocrlf=false traria LF.
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+# O hook corre no sh do Git for Windows: um CRLF na primeira linha estraga o #!/bin/sh.
+.githooks/* text eol=lf
+# S6: o .gitignore ja teve fins de linha misturados; texto normalizado no indice e LF no disco.
+.gitignore text eol=lf

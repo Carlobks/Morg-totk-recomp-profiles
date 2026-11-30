@@ -1,0 +1,5 @@
+#!/bin/sh
+# Rede do commit (nunca se pula com --no-verify): o comando único dos testes, com a forma do código medida pela AST.
+# Com o jogo aberto, os testes do lançador inteiro falham (veem o totk.exe real): feche o jogo e commite de novo.
+# Ligado por: git config core.hooksPath .githooks
+exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File testes/testar-lancador.ps1
