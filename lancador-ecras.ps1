@@ -1,5 +1,6 @@
 ﻿<#
   Ecrãs do lançador "Jogar Zelda" (TotK Recomp). Só desenham: não leem nem mexem em ficheiros.
+  Os textos vêm de $script:Textos (textos.<língua>.psd1, carregado por Import-Textos antes do primeiro ecrã).
   Carregado por lancador.ps1 (dot-source). Veio de prototipo/visual_prototipo.ps1 (apagado no M5; está no histórico do git).
   $env:LANCADOR_ASCII = '1'  troca as molduras arredondadas por ASCII simples.
 #>
@@ -36,7 +37,7 @@ function Initialize-Ecra {
     param([switch]$SemLimpar)
     try {
         $raw = $Host.UI.RawUI
-        $raw.WindowTitle = 'Zelda - Quem vai jogar?'
+        $raw.WindowTitle = $script:Textos.TituloDaJanela
         $raw.BackgroundColor = 'Black'
         $raw.ForegroundColor = 'Gray'
         $w = $raw.WindowSize.Width
@@ -159,25 +160,23 @@ function Write-Caixa {
 }
 
 # ---------------------------------------------------------------- formatação
-$script:Meses = @('jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez')
-
 function Format-Tempo {
     param([int]$Minutos)
-    if ($Minutos -le 0) { return 'ainda nada' }
+    if ($Minutos -le 0) { return $script:Textos.TempoNenhum }
     $h = [math]::Floor($Minutos / 60); $m = $Minutos % 60
-    if ($h -eq 0) { return "$m min" }
-    if ($m -eq 0) { return "$h h" }
-    return "$h h $m min"
+    if ($h -eq 0) { return ($script:Textos.TempoMinutos -f $m) }
+    if ($m -eq 0) { return ($script:Textos.TempoHoras -f $h) }
+    return ($script:Textos.TempoHorasMinutos -f $h, $m)
 }
 
 function Format-Data {
     param($Data)
-    if ($null -eq $Data) { return 'nunca jogou' }
+    if ($null -eq $Data) { return $script:Textos.DataNunca }
     $hoje = (Get-Date).Date
     $dias = ($hoje - $Data.Date).Days
-    if ($dias -eq 0) { return 'hoje, ' + $Data.ToString('HH:mm') }
-    if ($dias -eq 1) { return 'ontem, ' + $Data.ToString('HH:mm') }
-    $txt = "$($Data.Day) $($script:Meses[$Data.Month - 1])"
+    if ($dias -eq 0) { return ($script:Textos.DataHoje -f $Data.ToString('HH:mm')) }
+    if ($dias -eq 1) { return ($script:Textos.DataOntem -f $Data.ToString('HH:mm')) }
+    $txt = $script:Textos.DataDiaMes -f $Data.Day, $script:Textos.Meses[$Data.Month - 1]
     if ($Data.Year -ne $hoje.Year) { $txt += " $($Data.Year)" }
     return $txt
 }
@@ -185,7 +184,9 @@ function Format-Data {
 function Format-Nome {
     param([string]$Texto, [int]$Max)
     if ($Texto.Length -le $Max) { return $Texto.PadRight($Max) }
-    return $Texto.Substring(0, $Max - 1) + [char]0x2026   # …
+    # Corta ao meio: «Ana Bea… Silva». No fim, «… Silva» e «… Sousa» ficavam iguais (os nomes vão até 20 letras).
+    $fim = [math]::Floor(($Max - 1) / 2)
+    return $Texto.Substring(0, $Max - 1 - $fim) + [char]0x2026 + $Texto.Substring($Texto.Length - $fim)
 }
 
 # ---------------------------------------------------------------- título
@@ -231,7 +232,7 @@ function Show-Titulo {
         @('  ·  ', $script:Cor.Decor),
         @('Tears of the Kingdom', $script:Cor.Ceu),
         @("  $($script:SimbolosDoDesenho.Tri)", $script:Cor.Titulo))
-    Write-Linha 'lançador de jogadores  ·  TotK Recomp' $script:Cor.Apoio -Centro
+    Write-Linha $script:Textos.Subtitulo $script:Cor.Apoio -Centro
     Write-Regua
     Write-Host ''
 }
@@ -240,9 +241,9 @@ function Show-Titulo {
 # Linha de um jogador na caixa. O destacado (setas) leva ► e o nome em fundo dourado.
 function Get-LinhaDoJogador {
     param([string]$Tecla, $Jogador, [bool]$EUltimo, [bool]$Destacado, [string]$CorNome = $script:Cor.Destaque)
-    $marca = if ($EUltimo) { "$($script:SimbolosDoDesenho.Marca) última vez" } else { '' }
+    $marca = if ($EUltimo) { "$($script:SimbolosDoDesenho.Marca) $($script:Textos.MenuMarcaUltimo)" } else { '' }
     $cursor = if ($Destacado) { "$($script:SimbolosDoDesenho.Cursor) " } else { '  ' }
-    $nome = if ($Destacado) { @((Format-Nome $Jogador.Nome 14), $script:Cor.TeclaFg, $script:Cor.TeclaBg) } else { @((Format-Nome $Jogador.Nome 14), $CorNome) }
+    $nome = if ($Destacado) { @((Format-Nome $Jogador.Rotulo 14), $script:Cor.TeclaFg, $script:Cor.TeclaBg) } else { @((Format-Nome $Jogador.Rotulo 14), $CorNome) }
     , @(
         @(($cursor + $Tecla + '  '), $script:Cor.Titulo),
         $nome,
@@ -257,13 +258,14 @@ function Get-LinhaDoJogador {
 function Get-LinhasDoMenu {
     param([object[]]$Jogadores, [string]$Ultimo, $Orfao, [int]$Indice = -1)
     $linhas = @()
-    $linhas += , @(, @(('     ' + 'Jogador'.PadRight(27) + 'Tempo de jogo'.PadLeft(13) + '   ' + 'Último jogo'), $script:Cor.Apoio))
+    $cabecalho = '     ' + $script:Textos.MenuColunaJogador.PadRight(27) + $script:Textos.MenuColunaTempo.PadLeft(13) + '   ' + $script:Textos.MenuColunaUltimo
+    $linhas += , @(, @($cabecalho, $script:Cor.Apoio))
     $i = 0
     foreach ($j in $Jogadores) {
-        $linhas += , (Get-LinhaDoJogador "$($i + 1)" $j ($j.Nome -eq $Ultimo) ($i -eq $Indice))
+        $linhas += , (Get-LinhaDoJogador "$($i + 1)" $j ($j.Pasta -eq $Ultimo) ($i -eq $Indice))   # pela pasta: os nomes podem repetir-se
         $i++
     }
-    if ($Orfao) { $linhas += , (Get-LinhaDoJogador 'A' $Orfao $false ($i -eq $Indice) $script:Cor.Aviso) }
+    if ($Orfao) { $linhas += , (Get-LinhaDoJogador $script:Textos.TeclaOrfao $Orfao $false ($i -eq $Indice) $script:Cor.Aviso) }
     return , $linhas
 }
 
@@ -276,15 +278,16 @@ function Get-LinhaDoCursor {
 # Desenha o menu e devolve a linha onde a caixa começa.
 function Show-Menu {
     param([object[]]$Jogadores, [string]$Ultimo, $Orfao, [int]$Indice = 0)
-    Write-Linha ' Quem vai jogar hoje?' $script:Cor.Destaque
+    Write-Linha " $($script:Textos.MenuPergunta)" $script:Cor.Destaque
     Write-Host ''
     $topo = Get-LinhaDoCursor
     Write-Caixa (Get-LinhasDoMenu $Jogadores $Ultimo $Orfao $Indice)
     Write-Host ''
-    Write-LinhaDeTeclas @(@($script:SimbolosDoDesenho.Setas, 'escolher'), @('Enter', 'jogar'), @('N', 'novo jogador'), @('S', 'sair'))
-    if ($Orfao) { Write-LinhaDeTeclas @(, @('A', 'dar nome ao perfil sem nome')) }
+    Write-LinhaDeTeclas @(@($script:SimbolosDoDesenho.Setas, $script:Textos.MenuEscolher), @('Enter', $script:Textos.RotuloJogar),
+        @($script:Textos.TeclaNovo, $script:Textos.MenuNovo), @($script:Textos.TeclaSair, $script:Textos.RotuloSair))
+    if ($Orfao) { Write-LinhaDeTeclas @(, @($script:Textos.TeclaOrfao, $script:Textos.MenuOrfao)) }
     Write-Host ''
-    Write-Pedido ' Use as setas ou o número de quem vai jogar '
+    Write-Pedido " $($script:Textos.MenuPedido) "
     return $topo
 }
 
@@ -304,7 +307,7 @@ function Update-CaixaDoMenu {
 }
 
 function Show-Vazio {
-    Write-Linha ' Ainda não há jogadores.' $script:Cor.Destaque
+    Write-Linha " $($script:Textos.VazioTitulo)" $script:Cor.Destaque
     Write-Host ''
     Write-Arte @(
         '                           ·      ♣      ·',
@@ -312,19 +315,19 @@ function Show-Vazio {
         '                              ▀██████▀',
         '                                ▀██▀'
     )
-    Write-Linha 'Esta ilha está à espera do primeiro aventureiro.' $script:Cor.Ceu -Centro
+    Write-Linha $script:Textos.VazioIlha $script:Cor.Ceu -Centro
     Write-Host ''
-    Write-Linha ' Cada pessoa tem a sua própria aventura: os jogos guardados' $script:Cor.Apoio
-    Write-Linha ' de um jogador nunca se misturam com os de outro.' $script:Cor.Apoio
+    Write-Linha " $($script:Textos.VazioExplica1)" $script:Cor.Apoio
+    Write-Linha " $($script:Textos.VazioExplica2)" $script:Cor.Apoio
     Write-Host ''
-    Write-LinhaDeTeclas @(@('N', 'criar o primeiro jogador'), @('S', 'sair'))
+    Write-LinhaDeTeclas @(@($script:Textos.TeclaNovo, $script:Textos.VazioCriar), @($script:Textos.TeclaSair, $script:Textos.RotuloSair))
     Write-Host ''
-    Write-Pedido ' Prima N para começar '
+    Write-Pedido " $($script:Textos.VazioPedido -f $script:Textos.TeclaNovo) "
 }
 
 # ---------------------------------------------------------------- pedir um nome
 function Show-PedirNome {
-    param([string]$Titulo, [string]$Pergunta, [string[]]$Dicas, [string]$Erro = '', [string]$Rotulo = 'Nome', [string]$SemTexto = 'Enter sem nome volta à lista')
+    param([string]$Titulo, [string]$Pergunta, [string[]]$Dicas, [string]$Erro = '', [string]$Rotulo = $script:Textos.PedirRotuloNome, [string]$SemTexto = $script:Textos.PedirSemTexto)
     Write-Segmentos @(@(" $($script:SimbolosDoDesenho.Tri) ", $script:Cor.Titulo), @($Titulo, $script:Cor.Destaque))
     Write-Host ''
     Write-Linha " $Pergunta" $script:Cor.Destaque
@@ -334,60 +337,58 @@ function Show-PedirNome {
         Write-Segmentos @(@(' ! ', 'Black', $script:Cor.Aviso), @(" $Erro", $script:Cor.Aviso))
         Write-Host ''
     }
-    Write-Segmentos ((New-SegmentosDeTecla 'Enter' 'confirmar') + @(, @("    $SemTexto", $script:Cor.Apoio)))
+    Write-Segmentos ((New-SegmentosDeTecla 'Enter' $script:Textos.RotuloConfirmar) + @(, @("    $SemTexto", $script:Cor.Apoio)))
     Write-Host ''
     Write-Segmentos @(@(" $Rotulo ", $script:Cor.Destaque), @('› ', $script:Cor.Titulo)) -SemQuebra
 }
 
 function Show-PastaDoJogo {
     param([string]$Erro, [switch]$PrimeiraVez)
-    $titulo = if ($PrimeiraVez) { 'Primeira vez: onde está o jogo?' } else { 'Onde está o jogo?' }
-    Show-PedirNome -Titulo $titulo -Pergunta 'Em que pasta está o totk.exe?' -Erro $Erro -Rotulo 'Pasta' `
-        -SemTexto 'Enter vazio sai' -Dicas @('Cole o caminho, por exemplo: C:\Jogos\TOTK', 'Fica guardado para as próximas vezes.')
+    $titulo = if ($PrimeiraVez) { $script:Textos.PastaTituloPrimeira } else { $script:Textos.PastaTitulo }
+    Show-PedirNome -Titulo $titulo -Pergunta $script:Textos.PastaPergunta -Erro $Erro -Rotulo $script:Textos.PastaRotulo `
+        -SemTexto $script:Textos.PastaSemTexto -Dicas @($script:Textos.PastaDica1, $script:Textos.PastaDica2)
 }
 
 function Show-NovoJogador {
     param([string]$Erro = '')
-    Show-PedirNome -Titulo 'Novo jogador' -Pergunta 'Como se chama quem vai jogar?' -Erro $Erro `
-        -Dicas @('Basta o primeiro nome, por exemplo: Marta')
+    Show-PedirNome -Titulo $script:Textos.NovoTitulo -Pergunta $script:Textos.NovoPergunta -Erro $Erro -Dicas @($script:Textos.NovoDica)
 }
 
 function Show-NomeDoOrfao {
     param([string]$Erro = '')
-    Show-PedirNome -Titulo 'Perfil sem nome' -Pergunta 'De quem são estes jogos guardados?' -Erro $Erro -Dicas @(
-        'O jogo foi aberto sem o lançador e guardou na pasta "profile".',
-        'Antes de mudar o nome, faço uma cópia de segurança.')
+    Show-PedirNome -Titulo $script:Textos.OrfaoNome -Pergunta $script:Textos.OrfaoPergunta -Erro $Erro `
+        -Dicas @($script:Textos.OrfaoDica1, $script:Textos.OrfaoDica2)
 }
 
 # ---------------------------------------------------------------- avisos e mensagens
 function Show-Aviso {
     $v = @(, @(' ', 'Gray'))
-    Write-Caixa -CorMoldura $script:Cor.Aviso -Etiqueta '! Atenção' -CorEtiqueta $script:Cor.Aviso -Linhas @(
+    Write-Caixa -CorMoldura $script:Cor.Aviso -Etiqueta $script:Textos.AvisoEtiqueta -CorEtiqueta $script:Cor.Aviso -Linhas @(
         $v,
-        @(, @('   O Zelda já está aberto.', $script:Cor.Destaque)),
+        @(, @("   $($script:Textos.AvisoAberto)", $script:Cor.Destaque)),
         $v,
-        @(, @('   Feche o jogo primeiro (guarde antes de sair) e depois', $script:Cor.Apoio)),
-        @(, @('   volte aqui. Assim os jogos guardados de cada pessoa', $script:Cor.Apoio)),
-        @(, @('   ficam no sítio certo.', $script:Cor.Apoio)),
+        @(, @("   $($script:Textos.AvisoLinha1)", $script:Cor.Apoio)),
+        @(, @("   $($script:Textos.AvisoLinha2)", $script:Cor.Apoio)),
+        @(, @("   $($script:Textos.AvisoLinha3)", $script:Cor.Apoio)),
         $v
     )
     Write-Host ''
-    Write-LinhaDeTeclas @(@('Enter', 'já fechei, tentar de novo'), @('S', 'sair'))
+    Write-LinhaDeTeclas @(@('Enter', $script:Textos.AvisoTentar), @($script:Textos.TeclaSair, $script:Textos.RotuloSair))
     Write-Host ''
     Write-Pedido
 }
 
 function Show-Confirmar {
-    param([string]$Pergunta, [string]$TeclaSim = 'Enter', [string]$Rotulo = 'sim')
+    param([string]$Pergunta, [string]$TeclaSim = 'Enter', [string]$Rotulo = $script:Textos.RotuloSim)
     Write-Linha " $Pergunta" $script:Cor.Destaque
     Write-Host ''
-    Write-LinhaDeTeclas @(@($TeclaSim, $Rotulo), @('Esc', 'voltar'))
+    Write-LinhaDeTeclas @(@($TeclaSim, $Rotulo), @('Esc', $script:Textos.RotuloVoltar))
     Write-Host ''
     Write-Pedido
 }
 
 function Show-Mensagem {
-    param([string]$Texto, [string]$Cor = $script:Cor.Sucesso, [string]$Rotulo = 'continuar')
+    param([string]$Texto, [string]$Cor = $script:Cor.Sucesso, [string]$Rotulo = $script:Textos.RotuloContinuar)
     foreach ($l in (Split-TextoEmLinhas $Texto 62)) { Write-Linha " $l" $Cor }
     Write-Host ''
     Write-LinhaDeTeclas @(, @('Enter', $Rotulo))
@@ -398,14 +399,14 @@ function Show-Mensagem {
 function Show-Erro {
     param([string]$Mensagem, [string]$ArquivoDoErro = '')
     Write-Host ''
-    Write-Segmentos @(@(' ! ', 'Black', $script:Cor.Erro), @(' Algo correu mal', $script:Cor.Erro))
+    Write-Segmentos @(@(' ! ', 'Black', $script:Cor.Erro), @(" $($script:Textos.ErroTitulo)", $script:Cor.Erro))
     Write-Host ''
     foreach ($l in (Split-TextoEmLinhas $Mensagem 62)) { Write-Linha " $l" $script:Cor.Destaque }
     Write-Host ''
-    Write-Linha ' Nenhum jogo guardado foi apagado.' $script:Cor.Apoio
-    if ($ArquivoDoErro) { Write-Linha " Detalhes para quem ajuda: $(Split-Path -Leaf $ArquivoDoErro)" $script:Cor.Apoio }
+    Write-Linha " $($script:Textos.ErroNadaApagado)" $script:Cor.Apoio
+    if ($ArquivoDoErro) { Write-Linha (' ' + ($script:Textos.ErroDetalhes -f (Split-Path -Leaf $ArquivoDoErro))) $script:Cor.Apoio }
     Write-Host ''
-    Write-LinhaDeTeclas @(, @('Enter', 'fechar'))
+    Write-LinhaDeTeclas @(, @('Enter', $script:Textos.RotuloFechar))
     Write-Host ''
     Write-Pedido
 }
@@ -414,10 +415,10 @@ function Show-Erro {
 function Show-Comando {
     param([string]$Exe, [string]$Argumentos, [string]$PastaDeTrabalho)
     Write-Host ''
-    Write-Linha ' MODO TESTE: o jogo NÃO foi aberto.' $script:Cor.Aviso
-    Write-Linha " Programa: $Exe" $script:Cor.Apoio
-    Write-Linha " Argumentos: $Argumentos" $script:Cor.Destaque
-    Write-Linha " Pasta de trabalho: $PastaDeTrabalho" $script:Cor.Apoio
+    Write-Linha " $($script:Textos.ComandoModoTeste)" $script:Cor.Aviso
+    Write-Linha (' ' + ($script:Textos.ComandoPrograma -f $Exe)) $script:Cor.Apoio
+    Write-Linha (' ' + ($script:Textos.ComandoArgumentos -f $Argumentos)) $script:Cor.Destaque
+    Write-Linha (' ' + ($script:Textos.ComandoPasta -f $PastaDeTrabalho)) $script:Cor.Apoio
     Write-Host ''
 }
 
@@ -473,14 +474,14 @@ function Write-Planador {
 function Show-Despedida {
     param([string]$Nome, [switch]$Estreia, [switch]$SemAnimacao)
     $animar = Test-PodeAnimar -SemAnimacao:$SemAnimacao
-    $sub = if ($Estreia) { 'A sua aventura começa agora.' } else { 'A aventura continua lá em cima.' }
+    $sub = if ($Estreia) { $script:Textos.DespedidaEstreia } else { $script:Textos.DespedidaContinua }
     Write-Host ''
     Write-Host ''
-    Write-FraseAnimada "Bom jogo, $Nome!" $animar
+    Write-FraseAnimada ($script:Textos.DespedidaBomJogo -f $Nome) $animar
     Write-Linha $sub $script:Cor.Ceu -Centro
     Write-Host ''
     Write-Planador $animar
     Write-Host ''
-    Write-Linha 'A abrir o jogo… esta janela fecha-se sozinha.' $script:Cor.Apoio -Centro
+    Write-Linha $script:Textos.DespedidaAbrir $script:Cor.Apoio -Centro
     Write-Host ''
 }

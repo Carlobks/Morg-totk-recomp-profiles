@@ -2,9 +2,9 @@
 
 *Em português: [LEIA-ME.md](LEIA-ME.md).*
 
-**Version 1.0.0.** Tested on Windows 11 with **TotK Recomp 0.5.1** (build 889da4e7) and game version **1.4.3**. It
-should work with other Recomp versions, but they were not tested: back up your save folders first. **The launcher's
-screens are in Portuguese only.**
+**Version 1.1.0.** Tested on Windows 11 with **TotK Recomp 0.5.1** (build 889da4e7) and game version **1.4.3**. It
+should work with other Recomp versions, but they were not tested: back up your save folders first. The screens come in
+English (`Play Zelda.bat`) and in Portuguese (`Jogar Zelda.bat`); both use the same players and saves.
 
 A launcher for *Zelda: Tears of the Kingdom* on [TotK Recomp](https://github.com/valentderah/totk-pc-recomp) (the PC
 port): when several people play on the same computer, each one keeps their own saves. The launcher asks who is going
@@ -28,23 +28,27 @@ renamed or copied while the game is running.
 
 ## First run
 
-1. Double-click `Jogar Zelda.bat`. The launcher asks **which folder holds `totk.exe`** («Em que pasta está o
-   totk.exe?»): paste the path and press Enter. It is saved in `pasta-do-jogo.txt` for next time.
-2. **If you already play:** your existing saves are in the game's `profile` folder. The menu shows them as **Perfil
-   sem nome** (unnamed profile): press **A** and type whose they are (see [Unnamed profile](#unnamed-profile-key-a)).
-   Nothing is deleted.
-3. **Shortcut (optional):** right-click `criar-atalho.ps1` > **Run with PowerShell**. It creates a **Zelda TotK**
-   shortcut on the desktop, with the game's icon. Running it again replaces the shortcut.
+1. Double-click `Play Zelda.bat`. The launcher asks **which folder holds `totk.exe`**: paste the path and press
+   Enter. It is saved in `pasta-do-jogo.txt` for next time.
+2. **If you already play:** your existing saves are in the game's `profile` folder. The menu shows them as **No
+   name**: press **A** and type whose they are (see [Unnamed profile](#unnamed-profile-key-a)). Nothing is deleted.
+3. **Shortcut (optional):** open PowerShell in the launcher folder and run
+   `powershell -ExecutionPolicy Bypass -File .\criar-atalho.ps1 -Idioma en`. It creates a **Play Zelda TotK**
+   shortcut on the desktop, with the game's icon. Running it again replaces the shortcut. (Right-click >
+   **Run with PowerShell** creates the Portuguese one, **Zelda TotK**.)
 
 ## Playing
 
-1. Open the **Zelda TotK** shortcut (or `Jogar Zelda.bat`).
+1. Open the **Play Zelda TotK** shortcut (or `Play Zelda.bat`).
 2. Pick who plays:
    - **↑ ↓** move the highlight (it starts on whoever played last); **Enter** picks;
    - or the player's **number**;
-   - **N** creates a new player; **S** quits.
-3. Confirm with **J** («Jogar como …?», "Play as …?"). **Enter** or **Esc** go back to the menu, so pressing Enter
-   repeatedly never opens someone else's game.
+   - **N** creates a new player; **Q** quits.
+3. Confirm with **Y** ("Play as …?"). **Enter** or **Esc** go back to the menu, so pressing Enter repeatedly never
+   opens someone else's game.
+
+Players are listed in the order they were added. Two players with the same name show their folder next to it, for
+example «Rita (ana)»; long names are shortened in the middle.
 
 The menu shows each player's play time and the date of their last session. If the game is already running, the
 launcher says so and does not open another one: close the game and press Enter. Only one launcher window opens at a
@@ -55,12 +59,12 @@ time.
 In the menu, press **N** and type the name (up to 20 letters; accents and spaces are fine). The game starts with no
 saves, like a new game. The folder gets the name without accents, in lowercase (for example «João Pedro» →
 `profile_joao_pedro`); the name with accents is kept in `jogadores.json`. If the name already exists, the launcher
-asks whether you want to play as that player (confirm with **J**); it never merges two games.
+asks whether you want to play as that player (confirm with **Y**); it never merges two games.
 
 ## Unnamed profile (key A)
 
 If the game was opened without the launcher, or on the first run of someone who already played, there may be saves in
-the game's `profile` folder. The menu shows it as **Perfil sem nome**. Press **A** to give it a name: the launcher
+the game's `profile` folder. The menu shows it as **No name**. Press **A** to give it a name: the launcher
 first copies it to `backups\profile_sem_nome_<date>`, checks the copy file by file (SHA-256), and only then renames it
 to `profile_<name>`. It refuses while the game is running.
 
@@ -68,7 +72,7 @@ to `profile_<name>`. It refuses while the game is running.
 
 If you open `totk.exe` directly, the game uses the `profile` folder and **seems to have no saves**. Your games are not
 gone: they are in `profile_<name>`. Close the game and open it again through the launcher. Anything you saved that
-way shows up in the menu as «Perfil sem nome».
+way shows up in the menu as **No name**.
 
 ## Where things are
 
@@ -86,7 +90,7 @@ the copies in `backups\`; you can delete old ones once you are sure they are not
 
 ## Updating the launcher
 
-Replace the `.bat` and `.ps1` files with the new version's. **Do not delete** `jogadores.json`, `pasta-do-jogo.txt` or
+Replace the `.bat`, `.ps1` and `.psd1` files with the new version's. **Do not delete** `jogadores.json`, `pasta-do-jogo.txt` or
 the `backups\` folder.
 
 ## Updating Recomp
@@ -104,9 +108,8 @@ person's games without the launcher again: close the game, keep a copy, and rena
 
 - Game options (`totk.ini`) and mods are shared by all players.
 - Only one game running at a time.
-- The launcher detects the running game by its process name (`totk`); if a future Recomp version changes it, the
-  launcher stops seeing it.
-- The screens are in Portuguese only.
+- The launcher detects the running game by its process name (`totk`) or by a program running from the game folder;
+  a future Recomp version that runs from elsewhere under another name would not be seen.
 
 ## Security
 
@@ -115,7 +118,7 @@ person's games without the launcher again: close the game, keep a copy, and rena
 - The launcher never deletes saves. The only step that touches a save folder (naming the unnamed profile) runs only
   with the game closed, after a verified copy and your confirmation.
 
-## If «Algo correu mal» appears
+## If «Something went wrong» appears
 
 That is the error screen: it shows the error in a few words. The full error is in `lancador-erro.log`, in the launcher
 folder: send that file to whoever is helping (check it first for anything you do not want to share, such as your user
@@ -124,7 +127,9 @@ name in paths). No saved game is deleted by a launcher error.
 ## For contributors
 
 - `lancador.ps1` (menu and flow), `lancador-ecras.ps1` (drawing), `lancador-perfis.ps1` (folders, registry, starting
-  the game), `criar-atalho.ps1` (shortcut). PowerShell 5.1; `.ps1` files are UTF-8 with BOM and CRLF.
+  the game), `criar-atalho.ps1` (shortcut). The screen texts and keys are in `textos.en.psd1` and `textos.pt.psd1`
+  (same keys; a test checks it), loaded by `lancador-textos.ps1`. PowerShell 5.1; `.ps1` and `.psd1` files are UTF-8
+  with BOM and CRLF.
 - See the command without opening the game or writing anything: `.\lancador.ps1 -Teste`.
 - Tests (they use a fake, temporary game folder, never the real game; close the game before running them):
 

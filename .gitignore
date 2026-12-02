@@ -2,6 +2,8 @@ backups/
 # nomes reais dos jogadores (regra: sem dados reais no git)
 jogadores.json
 jogadores.json.estragado-*
+jogadores.json.tmp
+jogadores.json.bak
 # erro completo do lancador (S3): pode ter caminhos com nomes reais
 lancador-erro.log
 # pasta do jogo nesta maquina (S2), gravada pelo lancador

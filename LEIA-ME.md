@@ -2,9 +2,9 @@
 
 *In English: [README.md](README.md).*
 
-**Versão 1.0.0.** Testado no Windows 11 com o **TotK Recomp 0.5.1** (build 889da4e7) e o jogo **1.4.3**. Noutras
-versões do Recomp deve funcionar, mas não foi testado: faça antes uma cópia das pastas de saves. Os ecrãs do lançador
-estão só em português.
+**Versão 1.1.0.** Testado no Windows 11 com o **TotK Recomp 0.5.1** (build 889da4e7) e o jogo **1.4.3**. Noutras
+versões do Recomp deve funcionar, mas não foi testado: faça antes uma cópia das pastas de saves. Os ecrãs existem em
+português (`Jogar Zelda.bat`) e em inglês (`Play Zelda.bat`); os dois usam os mesmos jogadores e os mesmos saves.
 
 Lançador para o *Zelda: Tears of the Kingdom* no [TotK Recomp](https://github.com/valentderah/totk-pc-recomp) (o port
 para PC): quando várias pessoas jogam no mesmo computador, cada uma tem os seus próprios jogos guardados. O lançador
@@ -30,7 +30,7 @@ Nada é renomeado nem copiado durante o jogo.
 
 1. Duplo clique em `Jogar Zelda.bat`. O lançador pergunta **em que pasta está o `totk.exe`**: cole o caminho e carregue
    em Enter. Fica guardado em `pasta-do-jogo.txt` para as próximas vezes.
-2. **Se já joga:** os jogos que já tem estão na pasta `profile` do jogo. No menu aparecem como **Perfil sem nome**:
+2. **Se já joga:** os jogos que já tem estão na pasta `profile` do jogo. No menu aparecem como **Sem nome**:
    carregue em **A** e diga de quem são (ver [«Perfil sem nome»](#perfil-sem-nome-tecla-a)). Nada é apagado.
 3. **Atalho (opcional):** botão direito em `criar-atalho.ps1` > **Executar com o PowerShell**. Cria o atalho
    **Zelda TotK** no Ambiente de Trabalho, com o ícone do jogo. Correr outra vez substitui o atalho.
@@ -45,6 +45,9 @@ Nada é renomeado nem copiado durante o jogo.
 3. Confirme com **J** («Jogar como …?»). **Enter** ou **Esc** voltam ao menu: assim, carregar em Enter várias vezes
    nunca abre o jogo de outra pessoa.
 
+Os jogadores aparecem pela ordem em que foram criados. Dois jogadores com o mesmo nome mostram a pasta ao lado, por
+exemplo «Rita (ana)»; os nomes compridos são encurtados ao meio.
+
 O menu mostra, por jogador, o tempo de jogo e a data do último jogo. Se o jogo já estiver aberto, o lançador avisa e
 não abre outro: feche o jogo e carregue em Enter. Só uma janela do lançador abre de cada vez.
 
@@ -58,7 +61,7 @@ acentos fica guardado em `jogadores.json`. Se o nome já existir, o lançador pe
 ## «Perfil sem nome» (tecla A)
 
 Se o jogo for aberto sem o lançador, ou na primeira vez de quem já jogava, pode haver saves na pasta `profile` do jogo.
-O menu mostra-a como **Perfil sem nome**. Com **A** dá-lhe um nome: o lançador copia-a primeiro para
+O menu mostra-a como **Sem nome**. Com **A** dá-lhe um nome: o lançador copia-a primeiro para
 `backups\profile_sem_nome_<data>`, confere a cópia ficheiro a ficheiro (SHA-256) e só então a renomeia para
 `profile_<nome>`. Com o jogo aberto, recusa.
 
@@ -66,7 +69,7 @@ O menu mostra-a como **Perfil sem nome**. Com **A** dá-lhe um nome: o lançador
 
 Se abrir o `totk.exe` diretamente, o jogo usa a pasta `profile` e **parece não ter saves**. Os seus jogos não
 desapareceram: estão em `profile_<nome>`. Feche o jogo e volte a abri-lo pelo lançador. Se chegou a gravar alguma
-coisa assim, ela aparece no menu como «Perfil sem nome».
+coisa assim, ela aparece no menu como **Sem nome**.
 
 ## Onde estão as coisas
 
@@ -84,7 +87,7 @@ nunca são apagadas pelo lançador; pode apagar as antigas quando tiver a certez
 
 ## Atualizar o lançador
 
-Substitua os ficheiros `.bat` e `.ps1` pelos da versão nova. **Não apague** `jogadores.json`, `pasta-do-jogo.txt` nem
+Substitua os ficheiros `.bat`, `.ps1` e `.psd1` pelos da versão nova. **Não apague** `jogadores.json`, `pasta-do-jogo.txt` nem
 a pasta `backups\`.
 
 ## Atualizar o Recomp
@@ -102,15 +105,14 @@ jogar sem o lançador com os jogos de uma pessoa: feche o jogo, guarde uma cópi
 
 - As opções do jogo (`totk.ini`) e os mods valem para todos os jogadores.
 - Só um jogo aberto de cada vez.
-- O lançador reconhece o jogo aberto pelo nome do processo (`totk`); se uma versão futura do Recomp o mudar, deixa de
-  o ver.
-- Os ecrãs estão só em português.
+- O lançador reconhece o jogo aberto pelo nome do processo (`totk`) ou por um programa a correr da pasta do jogo; uma
+  versão futura do Recomp que corra de outro sítio com outro nome não seria vista.
 
 ## Segurança
 
 - O `.bat` corre o `lancador.ps1` com `-ExecutionPolicy Bypass` só para essa execução; não muda a política do seu
   Windows.
-- O lançador nunca apaga saves. O único passo que mexe numa pasta de saves (dar nome ao «Perfil sem nome») só corre
+- O lançador nunca apaga saves. O único passo que mexe numa pasta de saves (dar nome ao perfil sem nome) só corre
   com o jogo fechado, depois de uma cópia conferida e da sua confirmação.
 
 ## Se aparecer «Algo correu mal»
@@ -122,7 +124,9 @@ nos caminhos). Nenhum jogo guardado é apagado por um erro do lançador.
 ## Para quem mexe no código
 
 - `lancador.ps1` (menu e fluxo), `lancador-ecras.ps1` (desenho), `lancador-perfis.ps1` (pastas, registo, abrir o
-  jogo), `criar-atalho.ps1` (atalho). PowerShell 5.1; os `.ps1` em UTF-8 com BOM e CRLF.
+  jogo), `criar-atalho.ps1` (atalho; com `-Idioma en`, o atalho inglês). Os textos e as teclas dos ecrãs estão em
+  `textos.pt.psd1` e `textos.en.psd1` (as mesmas chaves; um teste confere-o), lidos por `lancador-textos.ps1`.
+  PowerShell 5.1; os `.ps1` e os `.psd1` em UTF-8 com BOM e CRLF.
 - Ver o comando sem abrir o jogo nem gravar nada: `.\lancador.ps1 -Teste`.
 - Testes (usam uma pasta do jogo falsa, temporária, nunca o jogo real; feche o jogo antes de os correr):
 

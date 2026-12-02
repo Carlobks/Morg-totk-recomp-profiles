@@ -2,6 +2,27 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões: [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.1.0] — 2026-12-02
+
+### Adicionado
+- Ecrãs em inglês: `Play Zelda.bat` abre o mesmo lançador com `-Idioma en` (teclas **Y** sim, **N** novo, **Q**
+  sair, **A** perfil sem nome). O `Jogar Zelda.bat` continua igual. Os jogadores e os saves são os mesmos nas duas
+  línguas.
+- `criar-atalho.ps1 -Idioma en` cria o atalho **Play Zelda TotK**, ao lado do português.
+- Os textos dos ecrãs passam para `textos.pt.psd1` e `textos.en.psd1`. Sem eles, o lançador para e diz qual falta.
+
+### Mudado
+- O menu mostra os jogadores pela ordem em que foram criados (antes, por ordem alfabética).
+- Dois jogadores com o mesmo nome aparecem com a pasta ao lado, por exemplo «Rita (ana)».
+- Os nomes compridos são encurtados ao meio («Ana Bea… Silva»), para se distinguirem.
+- O perfil sem nome aparece no menu como **Sem nome** (o «Perfil sem nome» saía cortado).
+
+### Corrigido
+- `jogadores.json` é gravado num ficheiro à parte e só depois trocado, com uma cópia `.bak`. Um ficheiro vazio conta
+  como estragado e é guardado à parte.
+- O jogo conta como aberto também quando corre da pasta do jogo com outro nome de processo.
+- Um caminho relativo em `pasta-do-jogo.txt` passa a absoluto antes de abrir o jogo.
+
 ## [1.0.1] — 2026-12-02
 
 Só segurança de quem contribui; o lançador em si não muda.

@@ -10,6 +10,8 @@ $OutputEncoding = New-Object Text.UTF8Encoding $false   # sem BOM, que viraria p
 $raiz = Split-Path -Parent $PSScriptRoot
 . (Join-Path $raiz 'lancador-perfis.ps1')
 . (Join-Path $raiz 'lancador-ecras.ps1')   # só desenha; aqui serve para testar Format-Data
+. (Join-Path $raiz 'lancador-textos.ps1')
+$script:Textos = Import-Textos (Join-Path $raiz 'textos.pt.psd1')   # as mensagens das funções vêm daqui, como no lançador
 
 $script:Falhas = 0
 $script:Total = 0
@@ -60,9 +62,11 @@ function New-TotkFalso {
 
 # Corre o lançador noutro processo, com cada linha de $Teclas como uma tecla. Devolve a saída como texto.
 function Invoke-LancadorDeTeste {
-    param([string]$TotkDir, [string[]]$Teclas, [switch]$SemTeste, [switch]$SemTotkDir)
+    param([string]$TotkDir, [string[]]$Teclas, [switch]$SemTeste, [switch]$SemTotkDir, [string]$ArquivoTextos = '', [string]$Idioma = '')
     $argumentos = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $raiz 'lancador.ps1'))
     if (-not $SemTotkDir) { $argumentos += @('-TotkDir', $TotkDir) }   # sem ele: a pasta vem de pasta-do-jogo.txt (S2)
+    if ($ArquivoTextos) { $argumentos += @('-ArquivoTextos', $ArquivoTextos) }
+    if ($Idioma) { $argumentos += @('-Idioma', $Idioma) }
     $argumentos += @('-ArquivoPastaDoJogo', "$TotkDir\pasta-do-jogo.txt", '-ArquivoJogadores', "$TotkDir\jogadores.json", '-PastaBackups', "$TotkDir\backups", '-ArquivoErro', "$TotkDir\lancador-erro.log", '-SemAnimacao')
     if (-not $SemTeste) { $argumentos += '-Teste' }
     return (($Teclas -join "`n") | & powershell.exe @argumentos | Out-String)
@@ -79,6 +83,9 @@ Assert-Igual (Get-ErroDoNome ('a' * 21)) 'Nome comprido demais: use até 20 letr
 Assert-Igual (Get-ErroDoNome 'Tomás') '' 'aceita nome normal'
 Assert-Igual (Get-NomeBonito 'maria_joao' @{}) 'Maria Joao' 'nome a partir da pasta'
 Assert-Igual (Get-NomeBonito 'joao' @{ joao = 'João' }) 'João' 'nome do registo'
+# 1.1 (f): cortado ao meio, o fim do nome fica à vista; cortado no fim, «Ana Beatriz Silva» e «… Sousa» saíam iguais.
+$cortados = @((Format-Nome 'Ana Beatriz Silva' 14), (Format-Nome 'Ana Beatriz Sousa' 14))
+Assert-Igual "$($cortados -join '|')|$(($cortados -ne $cortados[0]).Count)" "Ana Bea$([char]0x2026) Silva|Ana Bea$([char]0x2026) Sousa|1" 'nome comprido cortado ao meio: 14 caracteres e distinguíveis'
 
 Write-Host 'Comando do jogo'
 Assert-Igual (Get-ArgumentoDoPerfil 'C:\Jogos\TOTK\profile_rita\') '--profile "C:\Jogos\TOTK\profile_rita"' 'aspas e sem \ final'
@@ -130,6 +137,30 @@ try {
     [IO.File]::WriteAllText("$falso\vazio.json", '{}')
     $erro = Get-ErroComSubstitutos @{} { Read-RegistoDeJogadores "$falso\vazio.json" }
     Assert-Igual $erro '' 'json {} lê-se sem erro'
+    # 1.1 (a): vazio ou só espaços (gravação cortada a meio) conta como estragado e fica guardado.
+    [IO.File]::WriteAllText("$falso\branco.json", "  `r`n")
+    [void](Read-RegistoDeJogadores "$falso\branco.json")
+    Assert-Igual @(Get-ChildItem -LiteralPath $falso -Filter 'branco.json.estragado-*').Count 1 'json vazio ou só espaços é guardado como estragado'
+    # 1.1 (a): grava num .tmp e troca; a versão anterior fica no .bak e não sobra nenhum .tmp.
+    Save-RegistoDeJogadores "$falso\r.json" @{ ultimo = 'ana'; nomes = @{ ana = 'Ana' } }
+    Assert-Igual "$((Read-RegistoDeJogadores "$falso\r.json").ultimo)|$((Read-RegistoDeJogadores "$falso\r.json.bak").ultimo)|$(Test-Path -LiteralPath "$falso\r.json.tmp")" 'ana|joao|False' 'a gravação troca o ficheiro: a anterior fica no .bak, sem .tmp'
+    # 1.1 (e): os números do menu seguem a ordem de registo; quem entra depois vai para o fim, e as pastas fora do registo
+    # ficam no fim, por nome. Por ordem alfabética, o «bruno» empurrava a «rita» para baixo.
+    $ordenados = "$falso\ordem"
+    New-Item -ItemType Directory -Path "$ordenados\profile_ana", "$ordenados\profile_rita", "$ordenados\profile_bruno", "$ordenados\profile_carla" -Force | Out-Null
+    Save-RegistoDeJogadores "$ordenados\j.json" @{ ultimo = ''; nomes = @{ ana = 'Ana'; rita = 'Rita' }; ordem = @('rita', 'ana') }
+    $regOrdem = Read-RegistoDeJogadores "$ordenados\j.json"
+    $regOrdem.nomes['bruno'] = 'Bruno'
+    Save-RegistoDeJogadores "$ordenados\j.json" $regOrdem
+    $regOrdem = Read-RegistoDeJogadores "$ordenados\j.json"
+    Assert-Igual (@(Get-Jogadores $ordenados $regOrdem.nomes $regOrdem.ordem).Pasta -join ',') 'rita,ana,bruno,carla' 'menu pela ordem de registo; os novos e os de fora no fim'
+    # 1.1 (d): dois jogadores com o mesmo nome mostram a pasta (sem «profile_»), e a marca do último vai pela pasta.
+    $iguais = "$falso\iguais"
+    New-Item -ItemType Directory -Path "$iguais\profile_ana", "$iguais\profile_rita" -Force | Out-Null
+    $gemeos = @(Get-Jogadores $iguais @{ ana = 'Rita'; rita = 'Rita' } @('ana', 'rita'))
+    Assert-Igual ($gemeos.Rotulo -join '|') 'Rita (ana)|Rita (rita)' 'nomes iguais: o menu mostra a pasta'
+    $linhasGemeos = Get-LinhasDoMenu $gemeos 'rita' $null
+    Assert-Igual "$([bool]$linhasGemeos[1][3][0].Trim())|$([bool]$linhasGemeos[2][3][0].Trim())" 'False|True' 'nomes iguais: só a pasta de quem jogou leva a marca do último'
 
     Write-Host 'Lançador inteiro (-Teste)'
     $saida = Invoke-LancadorDeTeste $falso @('1', 'J')
@@ -194,7 +225,7 @@ try {
 
     Write-Host 'Perfil órfão'
     Set-Content -LiteralPath "$falso\profile\save\x.sav" -Value 'y'
-    Assert-Igual (Get-PerfilOrfao $falso).Nome 'Perfil sem nome' 'profile\save com ficheiro é órfão'
+    Assert-Igual (Get-PerfilOrfao $falso).Nome $script:Textos.OrfaoNome 'profile\save com ficheiro é órfão'
     $saida = Invoke-LancadorDeTeste $falso @('A', 'rita', '')
     Assert-Igual ($saida -match 'Já existe um jogador com esse nome') $true 'órfão não se junta a um jogador que existe'
     $saida = Invoke-LancadorDeTeste $falso @('baixo', '', '', 'S') -SemTeste   # rita, órfão: a seta leva ao órfão
@@ -234,9 +265,11 @@ try {
 
     Write-Host 'Jogo que não arranca'
     # O totk.exe falso é texto: o Start-Process falha a sério. O nome bonito tem de ficar gravado na mesma.
+    $antes = Read-RegistoDeJogadores "$falso\jogadores.json"
+    $noUm = @(Get-Jogadores $falso $antes.nomes $antes.ordem)[0].Pasta   # pela ordem de registo (1.1 e), não alfabética
     $saida = Invoke-LancadorDeTeste $falso @('1', 'J') -SemTeste
     Assert-Igual ($saida -match 'propriedade|property') $false 'jogador que já existe: sem erro de propriedade'
-    Assert-Igual (Read-RegistoDeJogadores "$falso\jogadores.json").ultimo 'rita' 'jogador que já existe fica como último'
+    Assert-Igual (Read-RegistoDeJogadores "$falso\jogadores.json").ultimo $noUm 'jogador que já existe (o do 1) fica como último'
     $saida = Invoke-LancadorDeTeste $falso @('N', 'Ana&Bia', '') -SemTeste
     Assert-Igual (Test-Path -LiteralPath "$falso\profile_ana_bia") $true 'pasta do jogador novo criada'
     Assert-Igual (Read-RegistoDeJogadores "$falso\jogadores.json").nomes['ana_bia'] 'Ana&Bia' 'jogo não arranca: nome bonito fica gravado'
@@ -259,6 +292,13 @@ try {
     Assert-Igual ([regex]::Matches($saida, 'O Zelda já está aberto').Count) 2 'jogo aberto: avisa, e Enter volta a ver'
     Assert-Igual ($saida -match 'Quem vai jogar hoje\?') $false 'jogo aberto: não mostra o menu'
     $processo.WaitForExit()
+    # 1.1 (b): um Recomp novo com outro nome de .exe também conta, se correr de dentro da pasta do jogo.
+    Copy-Item -LiteralPath "$env:SystemRoot\System32\PING.EXE" -Destination "$fingido\recomp_novo.exe"
+    $processo = Start-Process -FilePath "$fingido\recomp_novo.exe" -ArgumentList '-n 6 127.0.0.1' -WindowStyle Hidden -PassThru
+    Assert-Igual "$(Test-JogoAberto -Nomes @('nao_existe_xyz') -TotkDir $falso)|$(Test-JogoAberto -Nomes @('nao_existe_xyz') -TotkDir "$falso\vazio")" 'True|False' 'jogo aberto também pelo caminho do processo, só dentro da pasta do jogo'
+    $saida = Invoke-LancadorDeTeste $falso @('', 'S')
+    Assert-Igual ($saida -match 'O Zelda já está aberto') $true 'jogo com outro nome de .exe: o lançador avisa'
+    $processo.WaitForExit()
 
     Write-Host 'Pasta do jogo (S2)'
     $semJogo = "$falso\sem-jogo"   # sem totk.exe: o lançador pede a pasta
@@ -270,6 +310,10 @@ try {
     Assert-Igual (Get-Content -LiteralPath "$semJogo\pasta-do-jogo.txt" -Raw -Encoding UTF8 -ErrorAction SilentlyContinue) $falso 'a pasta certa fica gravada'
     $saida = Invoke-LancadorDeTeste $semJogo @('1', 'J') -SemTotkDir
     Assert-Igual ($saida -match [regex]::Escape("--profile `"$falso\profile_")) $true 'sem -TotkDir: usa a pasta gravada'   # o 1.º por ordem alfabética, seja quem for
+    # 1.1 (c): um caminho relativo escrito à mão conta a partir da pasta do pasta-do-jogo.txt, e o --profile sai absoluto.
+    [IO.File]::WriteAllText("$semJogo\pasta-do-jogo.txt", '..\', (New-Object Text.UTF8Encoding $false))
+    $saida = Invoke-LancadorDeTeste $semJogo @('1', 'J') -SemTotkDir
+    Assert-Igual ($saida -match [regex]::Escape("--profile `"$falso\profile_")) $true 'caminho relativo na pasta gravada: --profile absoluto'
     Remove-Item -LiteralPath "$semJogo\pasta-do-jogo.txt"
     $saida = Invoke-LancadorDeTeste $semJogo @($falso, 'S')
     Assert-Igual (Test-Path -LiteralPath "$semJogo\pasta-do-jogo.txt") $false '-Teste não grava a pasta'
@@ -292,6 +336,29 @@ try {
         Where-Object { $_.Line -notmatch 'noreply' })
     $ondeEstao = ($achadosDaMaquina | Select-Object -First 3 | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', '
     Assert-Igual $achadosDaMaquina.Count 0 "os ficheiros públicos não trazem caminhos de uma máquina nem e-mails ($ondeEstao)"
+
+    Write-Host 'Ficheiro de textos (1.1)'
+    # Sem a tabela dos textos, o lançador trava logo e diz qual falta, em vez de ecrãs com buracos.
+    $semTextos = "$falso\nao-ha\textos.pt.psd1"
+    $saida = Invoke-LancadorDeTeste $falso @('S') -ArquivoTextos $semTextos
+    Assert-Igual "$($saida -match 'Falta o ficheiro de textos')|$($saida.Contains($semTextos))|$LASTEXITCODE" 'True|True|1' 'sem o ficheiro de textos: para, diz qual falta e sai com 1'
+    Assert-Igual ($saida -match 'Missing the text file') $true 'sem o ficheiro de textos: a mensagem também em inglês (ainda não se sabe a língua)'
+
+    Write-Host 'Inglês (1.1, Play Zelda.bat)'
+    # -Idioma en escolhe textos.en.psd1: o ecrã e as teclas mudam, as pastas dos saves não.
+    # Pasta falsa própria: na de cima os testes anteriores já criaram outros jogadores, e o 1 deixou de ser a Rita.
+    $ingles = New-TotkFalso
+    $saida = Invoke-LancadorDeTeste $ingles @('1', 'Y') -Idioma en
+    Assert-Igual "$($saida -match 'Who is playing today\?')|$($saida -match 'Play as Rita\?')|$($saida.Contains("$ingles\profile_rita"))" 'True|True|True' 'em inglês: o menu em inglês e Y abre o profile_ certo'
+    $saida = Invoke-LancadorDeTeste $ingles @('1', 'J') -Idioma en
+    Assert-Igual ($saida -match '--profile') $false 'em inglês: J não confirma'
+    $saida = Invoke-LancadorDeTeste $ingles @('Q', '1', 'Y') -Idioma en
+    Assert-Igual ($saida -match '--profile') $false 'em inglês: Q sai logo'
+    $saida = Invoke-LancadorDeTeste $ingles @('1', 'Y') -Idioma pt
+    Assert-Igual "$($saida -match 'Quem vai jogar hoje\?')|$($saida -match '--profile')" 'True|False' 'com -Idioma pt: o português de sempre (Y não confirma)'
+    $saida = Invoke-LancadorDeTeste $ingles @('S') -Idioma fr
+    Assert-Igual ($saida -match '--profile') $false 'uma língua que não existe não abre o jogo'
+    Remove-Item -LiteralPath $ingles -Recurse -Force
 
     Write-Host 'Jogo sem totk.exe'
     Remove-Item -LiteralPath "$falso\totk.exe"
@@ -322,6 +389,11 @@ try {
     $atalho = (New-Object -ComObject WScript.Shell).CreateShortcut("$pastaDoAtalho\Zelda TotK.lnk")
     Assert-Igual ($atalho.IconLocation -match 'powershell\.exe,0$') $true 'sem pasta gravada: ícone do PowerShell'
     Assert-Igual ($saida -match 'abra o lançador uma vez') $true 'sem pasta gravada: diz como ter o ícone do jogo'
+    # 1.1 (G4): -Idioma en cria um atalho próprio para o Play Zelda.bat, sem apagar o português.
+    $saida = & powershell.exe @argumentosDoAtalho -ArquivoPastaDoJogo "$pastaDoAtalho\pasta-do-jogo.txt" -Idioma en | Out-String
+    $atalhoIngles = (New-Object -ComObject WScript.Shell).CreateShortcut("$pastaDoAtalho\Play Zelda TotK.lnk")
+    Assert-Igual "$($atalhoIngles.TargetPath)|$($atalhoIngles.Description)" "$(Join-Path $raiz 'Play Zelda.bat')|Choose who plays and open Zelda TotK" 'com -Idioma en: o atalho abre o Play Zelda.bat, descrito em inglês'
+    Assert-Igual "$(Test-Path -LiteralPath "$pastaDoAtalho\Zelda TotK.lnk")|$($saida -match 'Shortcut created')" 'True|True' 'com -Idioma en: o atalho português fica, e a mensagem sai em inglês'
 } finally {
     Remove-Item -LiteralPath $pastaDoAtalho -Recurse -Force
 }
@@ -360,8 +432,29 @@ Assert-Igual ($prePush -match 'não está instalado[^\n]*\n\s*exit 1') $true 'se
 
 Write-Host 'Textos'
 # S5 (dono, 30/11): os ecrãs tratam quem joga por «você» (Feche, Prima, «a sua»); nada de «tu».
-$tuteio = @(Select-String -Path (Join-Path $raiz '*.ps1') -Pattern '\b(tua|tuas|teu|teus|contigo)\b' | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
+$tuteio = @(Select-String -Path (Join-Path $raiz '*.ps1'), (Join-Path $raiz '*.psd1') -Pattern '\b(tua|tuas|teu|teus|contigo)\b' | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
 Assert-Igual ($tuteio -join ', ') '' 'textos sem «tu» (tratamento por «você»)'
+# 1.1: num hashtable, uma chave mal escrita dá $null calado (o StrictMode não a apanha); por isso a relação é medida.
+$tabelaDosTextos = Import-PowerShellDataFile (Join-Path $raiz 'textos.pt.psd1')
+$codigoDoLancador = @(Get-ChildItem -LiteralPath $raiz -Filter 'lancador*.ps1' | ForEach-Object { $_.FullName })
+$chavesUsadas = @(Select-String -LiteralPath $codigoDoLancador -Pattern '\$script:Textos\.(\w+)' -AllMatches -CaseSensitive |
+    ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+$chavesEmFalta = @($chavesUsadas | Where-Object { -not $tabelaDosTextos.ContainsKey($_) })
+$chavesMortas = @($tabelaDosTextos.Keys | Where-Object { $chavesUsadas -cnotcontains $_ } | Sort-Object)
+Assert-Igual "$($chavesEmFalta -join ',')|$($chavesMortas -join ',')" '|' 'cada texto usado está na tabela, e a tabela não tem textos mortos'
+# 1.1 (G4): o inglês tem as mesmas chaves que o português (a relação, não os textos), e as teclas não se repetem.
+$tabelaInglesa = @{}
+if (Test-Path -LiteralPath (Join-Path $raiz 'textos.en.psd1')) { $tabelaInglesa = Import-PowerShellDataFile (Join-Path $raiz 'textos.en.psd1') }
+$soNumaTabela = @(Compare-Object @($tabelaDosTextos.Keys) @($tabelaInglesa.Keys) | ForEach-Object { $_.InputObject } | Sort-Object)
+Assert-Igual ($soNumaTabela -join ',') '' 'textos.en.psd1 tem as mesmas chaves que textos.pt.psd1'
+$teclasInglesas = @('TeclaSim', 'TeclaNovo', 'TeclaSair', 'TeclaOrfao' | Where-Object { $tabelaInglesa.ContainsKey($_) } | ForEach-Object { $tabelaInglesa[$_] })
+Assert-Igual "$($teclasInglesas -join '')|$(@($teclasInglesas | Sort-Object -Unique).Count)" 'YNQA|4' 'teclas em inglês: Y, N, Q, A, sem repetir'
+Assert-Igual "$(@($tabelaInglesa['Meses']).Count)|$(@($tabelaDosTextos.Meses).Count)" '12|12' 'os 12 meses nas duas línguas'
+# O nome do órfão no menu vai pelo Format-Nome (14): mais comprido, saía cortado ao meio, «Perfil …m nome» (dono, 02/12).
+$orfaosCortados = @(@($tabelaDosTextos, $tabelaInglesa) | Where-Object { $_.ContainsKey('OrfaoNome') -and (Format-Nome $_.OrfaoNome 14).Trim() -cne $_.OrfaoNome } | ForEach-Object { $_.OrfaoNome })
+Assert-Igual ($orfaosCortados -join ', ') '' 'o nome do perfil sem nome cabe na coluna do menu, nas duas línguas'
+$batIngles = Get-Content -LiteralPath (Join-Path $raiz 'Play Zelda.bat') -Raw -ErrorAction SilentlyContinue
+Assert-Igual ([bool]($batIngles -match 'lancador\.ps1" -Idioma en %\*')) $true 'Play Zelda.bat chama o mesmo lancador.ps1 com -Idioma en'
 
 Write-Host ''
 $naoCorreram = (Get-CasosPrevistos) - $script:Total

@@ -10,6 +10,8 @@
     -ArquivoJogadores   outro jogadores.json (testes)
     -PastaBackups       outra pasta para as cópias de segurança (testes)
     -ArquivoErro        outro ficheiro para o erro completo (testes; padrão: lancador-erro.log ao lado do .bat)
+    -Idioma pt|en       a língua dos ecrãs e das teclas (padrão: pt; o "Play Zelda.bat" passa en)
+    -ArquivoTextos      outra tabela de textos (testes; padrão: textos.<Idioma>.psd1 ao lado do .bat)
   Com a entrada redirecionada (testes), cada linha da entrada é uma tecla: '' = Enter, 'esc' = Esc,
   'cima'/'baixo' = setas; o fim da entrada conta como sair.
 #>
@@ -19,6 +21,8 @@ param(
     [string]$ArquivoJogadores = '',
     [string]$PastaBackups = '',
     [string]$ArquivoErro = '',
+    [string]$ArquivoTextos = '',
+    [ValidateSet('pt', 'en')][string]$Idioma = 'pt',
     [switch]$Teste,
     [switch]$SemAnimacao
 )
@@ -35,13 +39,33 @@ if ([Console]::IsInputRedirected) {
 if (-not $ArquivoJogadores) { $ArquivoJogadores = Join-Path $PSScriptRoot 'jogadores.json' }
 if (-not $PastaBackups) { $PastaBackups = Join-Path $PSScriptRoot 'backups' }
 if (-not $ArquivoErro) { $ArquivoErro = Join-Path $PSScriptRoot 'lancador-erro.log' }
+if (-not $ArquivoTextos) { $ArquivoTextos = Join-Path $PSScriptRoot "textos.$Idioma.psd1" }
 # Pasta do jogo (S2): -TotkDir > pasta-do-jogo.txt (gravada por Read-PastaDoJogo) > vazia: Invoke-MenuEJogo pergunta.
 if (-not $ArquivoPastaDoJogo) { $ArquivoPastaDoJogo = Join-Path $PSScriptRoot 'pasta-do-jogo.txt' }
-if (-not $TotkDir -and (Test-Path -LiteralPath $ArquivoPastaDoJogo)) { $TotkDir = ([IO.File]::ReadAllText($ArquivoPastaDoJogo)).Trim() }
+# Absoluto: um --profile relativo seria lido pelo jogo a partir da pasta dele (-WorkingDirectory), que é outra.
+# Com caracteres inválidos fica como veio: o Test-Path do totk.exe recusa-o e o lançador pede a pasta.
+function ConvertTo-CaminhoAbsoluto {
+    param([string]$Caminho, [string]$Base)
+    try { return [IO.Path]::GetFullPath([IO.Path]::Combine($Base, $Caminho)) } catch { return $Caminho }   # motivo: caminho inválido, ver acima
+}
+if (-not $TotkDir -and (Test-Path -LiteralPath $ArquivoPastaDoJogo)) {
+    $pastaLida = ([IO.File]::ReadAllText($ArquivoPastaDoJogo)).Trim()
+    # Um caminho relativo escrito à mão conta a partir da pasta do pasta-do-jogo.txt, não de onde a janela abriu.
+    if ($pastaLida) { $TotkDir = ConvertTo-CaminhoAbsoluto $pastaLida (Split-Path -Parent $ArquivoPastaDoJogo) }
+}
+if ($TotkDir) { $TotkDir = ConvertTo-CaminhoAbsoluto $TotkDir $PWD.ProviderPath }
 $TotkDir = $TotkDir.TrimEnd('\')
 
 . (Join-Path $PSScriptRoot 'lancador-ecras.ps1')
 . (Join-Path $PSScriptRoot 'lancador-perfis.ps1')
+. (Join-Path $PSScriptRoot 'lancador-textos.ps1')
+try { $script:Textos = Import-Textos $ArquivoTextos }
+catch {
+    # Sem textos não há ecrã de erro: a mensagem sai simples, e a janela espera pelo Enter para se poder ler.
+    Write-Host $_.Exception.Message -ForegroundColor Red
+    if (-not [Console]::IsInputRedirected) { [void](Read-Host) }
+    exit 1
+}
 
 # ---------------------------------------------------------------- teclado
 # Devolve 'Enter', 'Esc', 'Cima', 'Baixo' ou a tecla em maiúscula. Sem mais entrada (testes): 'Fim'.
@@ -83,7 +107,7 @@ function Clear-TeclasPendentes {
 
 # Com -TeclaSim diferente de Enter, o Enter volta atrás (como o Esc): um Enter a mais não confirma.
 function Confirm-Escolha {
-    param([string]$Pergunta, [string]$TeclaSim = 'Enter', [string]$Rotulo = 'sim')
+    param([string]$Pergunta, [string]$TeclaSim = 'Enter', [string]$Rotulo = $script:Textos.RotuloSim)
     Clear-TeclasPendentes
     Initialize-Ecra; Show-Titulo -Compacto; Show-Confirmar $Pergunta $TeclaSim $Rotulo
     return ((Read-TeclaPermitida @($TeclaSim, 'Enter', 'Esc')) -eq $TeclaSim)
@@ -92,16 +116,16 @@ function Confirm-Escolha {
 # ---------------------------------------------------------------- passos
 # Enquanto o jogo estiver aberto, avisa. Devolve $false se a pessoa escolher sair.
 function Wait-JogoFechado {
-    while (Test-JogoAberto) {
+    while (Test-JogoAberto -TotkDir $TotkDir) {
         Initialize-Ecra; Show-Titulo -Compacto; Show-Aviso
-        if ((Read-TeclaPermitida @('Enter', 'S')) -ne 'Enter') { return $false }
+        if ((Read-TeclaPermitida @('Enter', $script:Textos.TeclaSair)) -ne 'Enter') { return $false }
     }
     return $true
 }
 
 function Find-JogadorPorPasta {
     param([string]$Pasta, [hashtable]$Registo)
-    return (@(Get-Jogadores $TotkDir $Registo.nomes) | Where-Object { $_.Pasta -eq $Pasta } | Select-Object -First 1)
+    return (@(Get-Jogadores $TotkDir $Registo.nomes $Registo['ordem']) | Where-Object { $_.Pasta -eq $Pasta } | Select-Object -First 1)
 }
 
 # O Windows não distingue maiúsculas: profile_Joao (fora do menu) seria a pasta do «novo» joao, com os jogos de outra pessoa.
@@ -111,7 +135,7 @@ function Get-ErroDoNomeNovo {
     if ($erro) { return $erro }
     $pasta = 'profile_' + (ConvertTo-NomeDePasta $Nome)
     $escondida = Get-ChildItem -LiteralPath $TotkDir -Directory -Filter $pasta -ErrorAction Stop | Where-Object { $_.Name -cne $pasta } | Select-Object -First 1
-    if ($escondida) { return "Já existe a pasta $($escondida.Name), que o menu não mostra. Use outro nome." }
+    if ($escondida) { return ($script:Textos.NovoPastaEscondida -f $escondida.Name) }
     return ''
 }
 
@@ -128,11 +152,11 @@ function Read-JogadorNovo {
         $pasta = ConvertTo-NomeDePasta $nome
         $existente = Find-JogadorPorPasta $pasta $Registo
         if (-not $existente) {
-            if (Confirm-Escolha "Criar o jogador $nome e jogar?") { return [pscustomobject]@{ Nome = $nome; Pasta = $pasta; Caminho = "$TotkDir\profile_$pasta"; Estreia = $true } }
+            if (Confirm-Escolha ($script:Textos.NovoCriar -f $nome)) { return [pscustomobject]@{ Nome = $nome; Rotulo = $nome; Pasta = $pasta; Caminho = "$TotkDir\profile_$pasta"; Estreia = $true } }
             return 'voltar'
         }
-        if (Confirm-Escolha "Já existe o jogador $($existente.Nome). Jogar como $($existente.Nome)?" -TeclaSim 'J' -Rotulo 'jogar') { return $existente }
-        $erro = 'Escolha outro nome.'
+        if (Confirm-Escolha ($script:Textos.NovoJaExiste -f $existente.Nome) -TeclaSim $script:Textos.TeclaSim -Rotulo $script:Textos.RotuloJogar) { return $existente }
+        $erro = $script:Textos.NovoOutroNome
     }
 }
 
@@ -146,11 +170,11 @@ function Read-DonoDoOrfao {
         if (-not $nome) { return 'voltar' }
         $erro = Get-ErroDoNome $nome
         if (-not $erro -and (Find-JogadorPorPasta (ConvertTo-NomeDePasta $nome) $Registo)) {
-            $erro = 'Já existe um jogador com esse nome. Escolha outro (não se misturam jogos).'
+            $erro = $script:Textos.OrfaoJaExiste
         }
         if ($erro) { continue }
         # Regra n.º 1: renomear não tem volta, por isso pede o "sim" como os outros caminhos.
-        if (-not (Confirm-Escolha "Dar estes jogos guardados a ${nome}? Faço uma cópia antes.")) { return 'voltar' }
+        if (-not (Confirm-Escolha ($script:Textos.OrfaoConfirmar -f $nome))) { return 'voltar' }
         return (Complete-DonoDoOrfao $nome $Registo)
     }
 }
@@ -158,12 +182,12 @@ function Read-DonoDoOrfao {
 function Complete-DonoDoOrfao {
     param([string]$Nome, [hashtable]$Registo)
     $pasta = ConvertTo-NomeDePasta $Nome
-    if ($Teste) { Show-Comando 'Rename-Item' "profile -> profile_$pasta (depois de copiar para $PastaBackups)" $TotkDir; return $null }
+    if ($Teste) { Show-Comando 'Rename-Item' ($script:Textos.OrfaoRenomearTeste -f "profile -> profile_$pasta", $PastaBackups) $TotkDir; return $null }
     $backup = Rename-PerfilOrfao $TotkDir $pasta $PastaBackups
     $Registo.nomes[$pasta] = $Nome
     Save-RegistoDeJogadores $ArquivoJogadores $Registo
     Initialize-Ecra; Show-Titulo -Compacto
-    Show-Mensagem "Pronto: estes jogos guardados agora são de $Nome. Cópia de segurança em $backup"
+    Show-Mensagem ($script:Textos.OrfaoPronto -f $Nome, $backup)
     [void](Read-TeclaPermitida @('Enter'))
     return 'voltar'
 }
@@ -172,21 +196,21 @@ function Complete-DonoDoOrfao {
 # Estado do menu: jogadores, órfão, linhas que as setas percorrem e a destacada (começa no último a jogar).
 function Get-EstadoDoMenu {
     param([hashtable]$Registo)
-    $jogadores = @(Get-Jogadores $TotkDir $Registo.nomes)
+    $jogadores = @(Get-Jogadores $TotkDir $Registo.nomes $Registo['ordem'])
     $orfao = Get-PerfilOrfao $TotkDir
     $itens = @($jogadores)
     if ($orfao) { $itens += $orfao }
     $ultimo = $jogadores | Where-Object { $_.Pasta -eq $Registo.ultimo } | Select-Object -First 1
     $indice = if ($ultimo) { [array]::IndexOf($itens, $ultimo) } else { 0 }
-    $ultimoNome = if ($ultimo) { $ultimo.Nome } else { '' }   # ninguém jogou ainda: nenhum nome marcado
-    return @{ Jogadores = $jogadores; Orfao = $orfao; Itens = $itens; UltimoNome = $ultimoNome; Indice = $indice; Topo = -1 }
+    $ultimaPasta = if ($ultimo) { $ultimo.Pasta } else { '' }   # ninguém jogou ainda: nenhum marcado. Pela pasta: os nomes podem repetir-se
+    return @{ Jogadores = $jogadores; Orfao = $orfao; Itens = $itens; UltimaPasta = $ultimaPasta; Indice = $indice; Topo = -1 }
 }
 
 function Show-EcraDoMenu {
     param([hashtable]$Menu)
     Initialize-Ecra; Show-Titulo
     if ($Menu.Itens.Count -eq 0) { Show-Vazio; return }
-    $Menu.Topo = Show-Menu $Menu.Jogadores $Menu.UltimoNome $Menu.Orfao $Menu.Indice
+    $Menu.Topo = Show-Menu $Menu.Jogadores $Menu.UltimaPasta $Menu.Orfao $Menu.Indice
 }
 
 function Move-Destaque {
@@ -195,7 +219,7 @@ function Move-Destaque {
     $novo = [math]::Max(0, [math]::Min($Menu.Itens.Count - 1, $Menu.Indice + $passo))
     if ($Menu.Itens.Count -eq 0 -or $novo -eq $Menu.Indice) { return }
     $Menu.Indice = $novo
-    Update-CaixaDoMenu $Menu.Topo $Menu.Jogadores $Menu.UltimoNome $Menu.Orfao $novo
+    Update-CaixaDoMenu $Menu.Topo $Menu.Jogadores $Menu.UltimaPasta $Menu.Orfao $novo
 }
 
 # Antes de abrir o jogo, confirma sempre. O órfão vai para "dar nome".
@@ -203,16 +227,16 @@ function Confirm-Item {
     param($Item, [hashtable]$Menu, [hashtable]$Registo)
     if ([object]::ReferenceEquals($Item, $Menu.Orfao)) { return (Read-DonoDoOrfao $Registo) }
     # J e não Enter: o menu começa em quem jogou por último, e Enter, Enter abria os jogos dessa pessoa.
-    if (Confirm-Escolha "Jogar como $($Item.Nome)?" -TeclaSim 'J' -Rotulo 'jogar') { return $Item }
+    if (Confirm-Escolha ($script:Textos.JogarComo -f $Item.Rotulo) -TeclaSim $script:Textos.TeclaSim -Rotulo $script:Textos.RotuloJogar) { return $Item }
     return 'voltar'
 }
 
 # Traduz a tecla do menu: jogador confirmado, 'voltar' (redesenhar), 'ignorar' (nada) ou $null (sair).
 function Resolve-TeclaDoMenu {
     param([string]$Tecla, [hashtable]$Menu, [hashtable]$Registo)
-    if ($Tecla -eq 'S' -or $Tecla -eq 'Fim') { return $null }
-    if ($Tecla -eq 'N') { return (Read-JogadorNovo $Registo) }
-    if ($Tecla -eq 'A' -and $Menu.Orfao) { return (Read-DonoDoOrfao $Registo) }
+    if ($Tecla -eq $script:Textos.TeclaSair -or $Tecla -eq 'Fim') { return $null }
+    if ($Tecla -eq $script:Textos.TeclaNovo) { return (Read-JogadorNovo $Registo) }
+    if ($Tecla -eq $script:Textos.TeclaOrfao -and $Menu.Orfao) { return (Read-DonoDoOrfao $Registo) }
     if ($Tecla -eq 'Enter' -and $Menu.Itens.Count) { return (Confirm-Item $Menu.Itens[$Menu.Indice] $Menu $Registo) }
     if ($Tecla -match '^[1-9]$' -and [int]$Tecla -le $Menu.Jogadores.Count) { return (Confirm-Item $Menu.Jogadores[[int]$Tecla - 1] $Menu $Registo) }
     return 'ignorar'
@@ -252,19 +276,20 @@ function Invoke-Jogo {
 # Enter vazio: o erro de sempre. Com -Teste usa a pasta, mas não grava. -PrimeiraVez: ainda não há pasta nenhuma.
 function Read-PastaDoJogo {
     param([switch]$PrimeiraVez)
-    $erro = "Não encontrei o jogo em $TotkDir\totk.exe."
+    $erro = $script:Textos.PastaNaoEncontrada -f "$TotkDir\totk.exe"
     $semPasta = $erro
-    if ($PrimeiraVez) { $erro = ''; $semPasta = 'Não encontrei o jogo: falta a pasta do totk.exe.' }
+    if ($PrimeiraVez) { $erro = ''; $semPasta = $script:Textos.PastaEmFalta }
     while ($true) {
         Initialize-Ecra; Show-Titulo -Compacto; Show-PastaDoJogo -Erro $erro -PrimeiraVez:$PrimeiraVez
         $pasta = (Read-Linha).Trim().Trim('"').TrimEnd('\')
         if (-not $pasta) { throw $semPasta }
+        $pasta = (ConvertTo-CaminhoAbsoluto $pasta $PWD.ProviderPath).TrimEnd('\')
         if (Test-Path -LiteralPath (Join-Path $pasta 'totk.exe')) {
             if (-not $Teste) { [IO.File]::WriteAllText($ArquivoPastaDoJogo, $pasta, (New-Object Text.UTF8Encoding $false)) }
             $script:TotkDir = $pasta
             return
         }
-        $erro = "Também não está em $pasta\totk.exe."
+        $erro = $script:Textos.PastaTambemNao -f "$pasta\totk.exe"
     }
 }
 
@@ -285,7 +310,7 @@ function Enter-Trinco {
 
 function Show-LancadorJaAberto {
     Initialize-Ecra; Show-Titulo -Compacto
-    Show-Mensagem 'O lançador já está aberto noutra janela. Use essa (veja na barra de tarefas).' $script:Cor.Aviso 'fechar'
+    Show-Mensagem $script:Textos.LancadorJaAberto $script:Cor.Aviso $script:Textos.RotuloFechar
     [void](Read-TeclaPermitida @('Enter'))
 }
 

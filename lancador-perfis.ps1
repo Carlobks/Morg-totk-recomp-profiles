@@ -21,8 +21,8 @@ function ConvertTo-NomeDePasta {
 function Get-ErroDoNome {
     param([string]$Nome)
     $Nome = $Nome.Trim()
-    if ($Nome.Length -gt 20) { return 'Nome comprido demais: use até 20 letras.' }
-    if (-not (ConvertTo-NomeDePasta $Nome)) { return 'Use pelo menos uma letra ou um número no nome.' }
+    if ($Nome.Length -gt 20) { return $script:Textos.NomeComprido }
+    if (-not (ConvertTo-NomeDePasta $Nome)) { return $script:Textos.NomeSemLetras }
     return ''
 }
 
@@ -34,28 +34,57 @@ function Get-NomeBonito {
 }
 
 # ---------------------------------------------------------------- registo (jogadores.json)
-function Read-RegistoDeJogadores {
+# O conteúdo do jogadores.json, ou $null se estiver estragado (o estragado fica guardado ao lado).
+function Read-JsonDoRegisto {
     param([string]$Arquivo)
-    $registo = @{ ultimo = ''; nomes = @{} }
-    if (-not (Test-Path -LiteralPath $Arquivo)) { return $registo }
-    try { $lido = [IO.File]::ReadAllText($Arquivo) | ConvertFrom-Json } catch {
+    try {
+        $texto = [IO.File]::ReadAllText($Arquivo)
+        # Vazio ou só espaços: gravação cortada a meio. O ConvertFrom-Json não reclama, mas os nomes perderam-se.
+        if ([string]::IsNullOrWhiteSpace($texto)) { throw 'jogadores.json vazio' }
+        return ($texto | ConvertFrom-Json)
+    } catch {
         # Guarda o estragado antes que o próximo Save-RegistoDeJogadores o grave por cima (os nomes ficam recuperáveis).
         Copy-Item -LiteralPath $Arquivo -Destination ($Arquivo + '.estragado-' + (Get-Date -Format 'yyyyMMdd_HHmmss'))
-        return $registo
+        return $null
     }
+}
+
+function Read-RegistoDeJogadores {
+    param([string]$Arquivo)
+    # «ordem»: as pastas pela ordem em que estão no json, que é a do menu (o hashtable dos nomes não a guarda).
+    $registo = @{ ultimo = ''; nomes = @{}; ordem = @() }
+    if (-not (Test-Path -LiteralPath $Arquivo)) { return $registo }
+    $lido = Read-JsonDoRegisto $Arquivo
     if ($null -eq $lido) { return $registo }
     # Chaves lidas por PSObject.Properties: um json escrito à mão sem «ultimo» ou «nomes» não rebenta com o StrictMode.
     $ultimoLido = $lido.PSObject.Properties['ultimo']
     if ($ultimoLido -and $ultimoLido.Value) { $registo.ultimo = [string]$ultimoLido.Value }
     $nomesLidos = $lido.PSObject.Properties['nomes']
-    if ($nomesLidos -and $nomesLidos.Value) { foreach ($p in $nomesLidos.Value.PSObject.Properties) { $registo.nomes[$p.Name] = [string]$p.Value } }
+    if ($nomesLidos -and $nomesLidos.Value) {
+        foreach ($p in $nomesLidos.Value.PSObject.Properties) { $registo.nomes[$p.Name] = [string]$p.Value; $registo.ordem += $p.Name }
+    }
     return $registo
+}
+
+# Os nomes pela ordem de registo: primeiro os que já estavam (a «ordem» lida), depois os novos, por pasta.
+function Get-NomesPorOrdem {
+    param([hashtable]$Registo)
+    $nomes = [ordered]@{}
+    $pastas = @(@($Registo['ordem']) + @($Registo.nomes.Keys | Sort-Object) | Where-Object { $_ })
+    foreach ($pasta in $pastas) {
+        if ($Registo.nomes.ContainsKey($pasta) -and -not $nomes.Contains($pasta)) { $nomes[$pasta] = $Registo.nomes[$pasta] }
+    }
+    return $nomes
 }
 
 function Save-RegistoDeJogadores {
     param([string]$Arquivo, [hashtable]$Registo)
-    $json = [pscustomobject]@{ ultimo = $Registo.ultimo; nomes = [pscustomobject]$Registo.nomes } | ConvertTo-Json
-    [IO.File]::WriteAllText($Arquivo, $json, (New-Object Text.UTF8Encoding $false))
+    $json = [pscustomobject]@{ ultimo = $Registo.ultimo; nomes = [pscustomobject](Get-NomesPorOrdem $Registo) } | ConvertTo-Json
+    $temporario = $Arquivo + '.tmp'
+    [IO.File]::WriteAllText($temporario, $json, (New-Object Text.UTF8Encoding $false))
+    # Troca de uma vez: um corte a meio deixa o antigo ou o novo inteiros, nunca meio ficheiro. O anterior fica no .bak.
+    if (Test-Path -LiteralPath $Arquivo) { [IO.File]::Replace($temporario, $Arquivo, $Arquivo + '.bak') }
+    else { [IO.File]::Move($temporario, $Arquivo) }
 }
 
 # ---------------------------------------------------------------- ler um perfil
@@ -81,14 +110,16 @@ function New-Jogador {
     param([string]$Nome, [string]$Pasta, [string]$Caminho)
     [pscustomobject]@{
         Nome = $Nome; Pasta = $Pasta; Caminho = $Caminho.TrimEnd('\')
+        Rotulo = $Nome   # o que o menu mostra; Get-Jogadores junta a pasta a um nome repetido. O Nome é o que se grava
         Minutos = Get-MinutosDeJogo $Caminho; Ultimo = Get-UltimoJogo $Caminho
         Estreia = $false   # a pasta já existe; o jogador novo (Read-JogadorNovo) traz $true. Invoke-Jogo lê-a sempre (StrictMode)
     }
 }
 
-# Os jogadores (pastas profile_<a-z0-9_>), por ordem alfabética do nome. Outras pastas são ignoradas.
+# Os jogadores (pastas profile_<a-z0-9_>), pela ordem de registo ($Ordem); os de fora dele no fim, por ordem
+# alfabética do nome. Assim os números do menu não mudam quando entra alguém. Outras pastas são ignoradas.
 function Get-Jogadores {
-    param([string]$TotkDir, [hashtable]$Nomes)
+    param([string]$TotkDir, [hashtable]$Nomes, [string[]]$Ordem = @())
     # Sem SilentlyContinue: uma pasta ilegível mostraria «Ainda não há jogadores» e levaria a criar um jogador novo.
     $pastas = Get-ChildItem -LiteralPath $TotkDir -Directory -ErrorAction Stop |
         Where-Object { $_.Name -cmatch '^profile_[a-z0-9_]+$' }
@@ -96,7 +127,13 @@ function Get-Jogadores {
         $pasta = $p.Name.Substring(8)
         New-Jogador (Get-NomeBonito $pasta $Nomes) $pasta $p.FullName
     }
-    return @($lista | Sort-Object Nome)
+    $posicao = { $i = [array]::IndexOf(@($Ordem), $_.Pasta); if ($i -lt 0) { [int]::MaxValue } else { $i } }
+    $lista = @($lista | Sort-Object $posicao, Nome)
+    # Dois com o mesmo nome (o registo é escrito à mão ou veio de outra versão): «Rita (ana)», para se saber qual é qual.
+    foreach ($grupo in @($lista | Group-Object Nome | Where-Object { $_.Count -gt 1 })) {
+        foreach ($j in $grupo.Group) { $j.Rotulo = "$($j.Nome) ($($j.Pasta))" }
+    }
+    return $lista
 }
 
 # TOTK\profile com jogos guardados: o jogo foi aberto sem --profile (ou o instalador recriou a pasta).
@@ -107,13 +144,18 @@ function Get-PerfilOrfao {
     if (-not (Test-Path -LiteralPath $save)) { return $null }
     $algum = Get-ChildItem -LiteralPath $save -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $algum) { return $null }
-    return (New-Jogador 'Perfil sem nome' 'profile' $pasta)
+    return (New-Jogador $script:Textos.OrfaoNome 'profile' $pasta)
 }
 
 # ---------------------------------------------------------------- jogo
+# Pelo nome, ou por um processo que corre de dentro da pasta do jogo (um Recomp novo pode trocar o nome do .exe).
 function Test-JogoAberto {
-    param([string[]]$Nomes = @('totk', 'totk_xlate'))
-    return [bool](Get-Process -Name $Nomes -ErrorAction SilentlyContinue)
+    param([string[]]$Nomes = @('totk', 'totk_xlate'), [string]$TotkDir = '')
+    if (Get-Process -Name $Nomes -ErrorAction SilentlyContinue) { return $true }
+    if (-not $TotkDir) { return $false }
+    $dentro = [IO.Path]::GetFullPath($TotkDir).TrimEnd('\') + '\'
+    # Path nulo: processo protegido ou de outro utilizador (acesso negado); não é o jogo desta pessoa.
+    return [bool](Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dentro, [StringComparison]::OrdinalIgnoreCase) })
 }
 
 # Uma só string, com o caminho entre aspas (aceita espaços e acentos; verificado na fase 2).
@@ -125,7 +167,7 @@ function Get-ArgumentoDoPerfil {
 # Sem -Force: se a pasta já existir (outra janela, ou outras maiúsculas), um jogo «novo» abriria os jogos de outra pessoa.
 function New-PastaDeEstreia {
     param([string]$Caminho)
-    if (Test-Path -LiteralPath $Caminho) { throw "A pasta $(Split-Path -Leaf $Caminho) já existe; nada foi aberto." }
+    if (Test-Path -LiteralPath $Caminho) { throw ($script:Textos.ErroEstreiaExiste -f (Split-Path -Leaf $Caminho)) }
     New-Item -ItemType Directory -Path $Caminho -ErrorAction Stop | Out-Null
 }
 
@@ -162,7 +204,7 @@ function Copy-PerfilParaBackup {
     New-Item -ItemType Directory -Path $PastaBackups -Force | Out-Null
     Copy-Item -LiteralPath $Origem -Destination $destino -Recurse -ErrorAction Stop
     $diferencas = Measure-DiferencasEntrePastas $Origem $destino
-    if ($diferencas -ne 0) { throw "A cópia de segurança não confere ($diferencas ficheiros diferentes). Nada foi renomeado." }
+    if ($diferencas -ne 0) { throw ($script:Textos.ErroCopiaNaoConfere -f $diferencas) }
     return $destino
 }
 
@@ -171,11 +213,11 @@ function Rename-PerfilOrfao {
     param([string]$TotkDir, [string]$Pasta, [string]$PastaBackups)
     $origem = Join-Path $TotkDir 'profile'
     $novoNome = "profile_$Pasta"
-    if (Test-Path -LiteralPath (Join-Path $TotkDir $novoNome)) { throw "Já existe a pasta $novoNome. Nada foi mudado." }
-    if (Test-JogoAberto) { throw 'O jogo está aberto. Feche-o e tente de novo; nada foi mudado.' }
+    if (Test-Path -LiteralPath (Join-Path $TotkDir $novoNome)) { throw ($script:Textos.ErroOrfaoPastaExiste -f $novoNome) }
+    if (Test-JogoAberto -TotkDir $TotkDir) { throw $script:Textos.ErroJogoAberto }
     $backup = Copy-PerfilParaBackup $origem $PastaBackups
     # A cópia leva segundos: o jogo pode ter aberto entretanto (a cópia fica em backups\).
-    if (Test-JogoAberto) { throw 'O jogo abriu durante a cópia. Feche-o e tente de novo; nada foi renomeado.' }
+    if (Test-JogoAberto -TotkDir $TotkDir) { throw $script:Textos.ErroJogoAbriu }
     Rename-Item -LiteralPath $origem -NewName $novoNome -ErrorAction Stop
     return $backup
 }
