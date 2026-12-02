@@ -1,0 +1,28 @@
+#!/bin/sh
+# Rede do push (nunca se pula com --no-verify): o gitleaks procura segredos nos commits que vão sair (SEG-003).
+# Sem o gitleaks instalado, o push não sai: instale-o (https://github.com/gitleaks/gitleaks) e tente de novo.
+# Ligado por: git config core.hooksPath .githooks
+
+zeros=0000000000000000000000000000000000000000
+falhou=0
+
+# O git passa uma linha por ref: <ref local> <sha local> <ref remota> <sha remoto>
+while read -r ref_local sha_local ref_remota sha_remoto; do
+  [ "$sha_local" = "$zeros" ] && continue   # apagar uma branch não envia código
+  if [ "$sha_remoto" = "$zeros" ]; then
+    intervalo="$sha_local --not --remotes"  # branch ou tag nova: só o que nenhum remoto tem
+  else
+    intervalo="$sha_remoto..$sha_local"
+  fi
+
+  if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "ERRO: o gitleaks não está instalado; o push não sai sem a verificação de segredos." >&2
+    exit 1
+  fi
+  if ! gitleaks git --log-opts="$intervalo" --redact --no-banner; then
+    echo "ERRO: o gitleaks achou um possível segredo em $ref_local. Tire-o do histórico antes do push." >&2
+    falhou=1
+  fi
+done
+
+exit $falhou

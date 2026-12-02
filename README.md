@@ -132,7 +132,9 @@ name in paths). No saved game is deleted by a launcher error.
 powershell -NoProfile -ExecutionPolicy Bypass -File testes\testar-lancador.ps1
 ```
 
-- To run the tests before each commit: `git config core.hooksPath .githooks`.
+- To run the tests before each commit: `git config core.hooksPath .githooks`. This also turns on a secret scan
+  before each push, which needs [gitleaks](https://github.com/gitleaks/gitleaks) installed. Without it, the push is
+  refused.
 - What is known about the game and why these choices were made (in Portuguese): [PESQUISA.md](PESQUISA.md).
 
 ## License

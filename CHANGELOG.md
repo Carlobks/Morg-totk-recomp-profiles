@@ -2,6 +2,16 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões: [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.0.1] — 2026-12-02
+
+Só segurança de quem contribui; o lançador em si não muda.
+
+### Segurança
+- Hook de pre-push (`.githooks/pre-push`): o [gitleaks](https://github.com/gitleaks/gitleaks) procura segredos nos
+  commits que vão sair. Sem o gitleaks instalado, o push não sai.
+- Os testes procuram caminhos da pasta pessoal do Windows e e-mails em todos os ficheiros do repositório, não só
+  nos `.ps1` e `.bat` da raiz.
+
 ## [1.0.0] — 2026-11-30
 
 Primeira versão pública. Testada no Windows 11 com o TotK Recomp 0.5.1 (build 889da4e7) e o jogo 1.4.3.

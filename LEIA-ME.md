@@ -130,7 +130,9 @@ nos caminhos). Nenhum jogo guardado é apagado por um erro do lançador.
 powershell -NoProfile -ExecutionPolicy Bypass -File testes\testar-lancador.ps1
 ```
 
-- Para os testes correrem antes de cada commit: `git config core.hooksPath .githooks`.
+- Para os testes correrem antes de cada commit: `git config core.hooksPath .githooks`. Isto também liga a
+  verificação de segredos antes de cada push, que precisa do [gitleaks](https://github.com/gitleaks/gitleaks)
+  instalado. Sem ele, o push não sai.
 - O que se sabe do jogo e o porquê destas escolhas: [PESQUISA.md](PESQUISA.md).
 
 ## Licença

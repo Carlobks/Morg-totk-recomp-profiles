@@ -277,8 +277,21 @@ try {
     $saida = Invoke-LancadorDeTeste $semJogo @('') -SemTotkDir
     Assert-Igual ($saida -match 'Primeira vez: onde está o jogo\?') $true 'sem -TotkDir nem pasta gravada: pergunta a pasta (primeira vez)'
     Assert-Igual ($saida -match 'falta a pasta do totk\.exe') $true 'primeira vez, Enter vazio: diz que falta a pasta'
-    $caminhosDaMaquina = @(Get-ChildItem -LiteralPath $raiz -File | Where-Object { $_.Extension -in '.ps1', '.bat' } | Select-String -Pattern 'C:\\Users\\')
-    Assert-Igual $caminhosDaMaquina.Count 0 'os .ps1 e .bat da raiz não trazem caminhos de uma máquina (C:\Users\...)'
+    # SEG-004: mede tudo o que vai para o público (git ls-files menos o que só vive aqui), não só os .ps1/.bat da raiz.
+    # Os padrões vão montados por partes para este ficheiro não se apanhar a si mesmo.
+    $foraDoPublico = '^(\.context/|\.claude/|AGENTS\.md$|CLAUDE\.md$|skills-lock\.json$)'
+    $ficheirosPublicos = @(git -C $raiz ls-files | Where-Object { $_ -notmatch $foraDoPublico })
+    if ($ficheirosPublicos.Count -eq 0) {   # sem git (zip): os ficheiros de texto que se escrevem à mão
+        $ficheirosPublicos = @(Get-ChildItem -LiteralPath $raiz -Recurse -File -Include '*.ps1', '*.bat', '*.md' |
+            ForEach-Object { $_.FullName.Substring($raiz.Length + 1).Replace('\', '/') } | Where-Object { $_ -notmatch $foraDoPublico })
+    }
+    $padraoDoCaminho = 'C:' + '\\Users\\'
+    $padraoDoEmail = '[\w.%+-]+' + '@' + '[\w-]+\.[\w.]+'
+    $caminhosPublicos = @($ficheirosPublicos | ForEach-Object { Join-Path $raiz $_ })   # por -LiteralPath: pelo pipe, o Select-String leria o texto do caminho
+    $achadosDaMaquina = @(Select-String -LiteralPath $caminhosPublicos -Pattern $padraoDoCaminho, $padraoDoEmail -Encoding UTF8 |
+        Where-Object { $_.Line -notmatch 'noreply' })
+    $ondeEstao = ($achadosDaMaquina | Select-Object -First 3 | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', '
+    Assert-Igual $achadosDaMaquina.Count 0 "os ficheiros públicos não trazem caminhos de uma máquina nem e-mails ($ondeEstao)"
 
     Write-Host 'Jogo sem totk.exe'
     Remove-Item -LiteralPath "$falso\totk.exe"
@@ -338,6 +351,12 @@ Write-Host 'Ficheiros que o git ignora'
 # SEG-002: com o lançador dentro da pasta do jogo, um «git add .» não pode levar os saves (e o nome da pessoa na pasta) nem o jogo.
 $protegidos = @(git -C $raiz check-ignore --no-index 'profile/save/a.sav' 'profile_rita/save/a.sav' 'totk.exe')
 Assert-Igual ($protegidos -join ', ') 'profile/save/a.sav, profile_rita/save/a.sav, totk.exe' 'saves e totk.exe ficam fora do git'
+
+Write-Host 'Portão do push'
+# SEG-003: o pre-push corre o gitleaks nos commits que saem; sem gitleaks, o push não sai (dono, 02/12).
+$prePush = Get-Content -LiteralPath (Join-Path $raiz '.githooks\pre-push') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+Assert-Igual ($prePush -match 'gitleaks git --log-opts') $true 'o pre-push corre o gitleaks nos commits que vão sair'
+Assert-Igual ($prePush -match 'não está instalado[^\n]*\n\s*exit 1') $true 'sem gitleaks, o pre-push trava'
 
 Write-Host 'Textos'
 # S5 (dono, 30/11): os ecrãs tratam quem joga por «você» (Feche, Prima, «a sua»); nada de «tu».
